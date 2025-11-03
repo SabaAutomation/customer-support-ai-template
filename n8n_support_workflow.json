@@ -1,0 +1,393 @@
+{
+  "name": "Customer Support AI Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "customer-support",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook - Chat Widget",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 300],
+      "webhookId": "customer-support-webhook"
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": true,
+        "filters": {
+          "status": "UNREAD"
+        }
+      },
+      "id": "gmail-trigger",
+      "name": "Gmail - Email Inbox",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1,
+      "position": [250, 500]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "mergeByPosition"
+      },
+      "id": "merge-inputs",
+      "name": "Merge Inputs",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [450, 400]
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "options": {
+          "systemMessage": "You are a helpful customer support agent. Answer questions accurately and professionally using the provided knowledge base context."
+        }
+      },
+      "id": "openai-response",
+      "name": "OpenAI - Generate Response",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1,
+      "position": [850, 400],
+      "credentials": {
+        "openAiApi": {
+          "id": "openai-credentials",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "page",
+        "operation": "search",
+        "text": "={{ $json.message }}",
+        "options": {}
+      },
+      "id": "notion-knowledge",
+      "name": "Notion - Knowledge Base",
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2,
+      "position": [650, 250],
+      "credentials": {
+        "notionApi": {
+          "id": "notion-credentials",
+          "name": "Notion API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "value": "knowledge-base",
+          "mode": "list"
+        },
+        "query": "={{ $json.message }}"
+      },
+      "id": "airtable-knowledge",
+      "name": "Airtable - FAQ Database",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [650, 400],
+      "credentials": {
+        "airtableApi": {
+          "id": "airtable-credentials",
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "mergeByPosition"
+      },
+      "id": "merge-knowledge",
+      "name": "Merge Knowledge Sources",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [850, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.confidence }}",
+              "operation": "lessThan",
+              "value2": "0.7"
+            }
+          ]
+        }
+      },
+      "id": "check-confidence",
+      "name": "Check Confidence Level",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1050, 400]
+    },
+    {
+      "parameters": {
+        "content": "={{ $json.aiResponse }}",
+        "options": {}
+      },
+      "id": "send-auto-reply",
+      "name": "Send Auto-Reply",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1250, 300]
+    },
+    {
+      "parameters": {
+        "sendTo": "support@company.com",
+        "subject": "Escalation: Complex Customer Query",
+        "message": "=Customer Query: {{ $json.message }}\n\nAI Response (Low Confidence): {{ $json.aiResponse }}\n\nPlease review and respond manually.",
+        "options": {}
+      },
+      "id": "escalate-human",
+      "name": "Escalate to Human Support",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [1250, 500],
+      "credentials": {
+        "smtp": {
+          "id": "smtp-credentials",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "message",
+              "name": "message",
+              "value": "={{ $json.body.message || $json.text }}",
+              "type": "string"
+            },
+            {
+              "id": "customer_email",
+              "name": "customer_email",
+              "value": "={{ $json.body.email || $json.from }}",
+              "type": "string"
+            },
+            {
+              "id": "timestamp",
+              "name": "timestamp",
+              "value": "={{ $now }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "normalize-data",
+      "name": "Normalize Customer Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Calculate confidence score based on AI response\nconst response = $input.item.json.aiResponse;\nconst knowledgeMatch = $input.item.json.knowledgeBase?.length > 0;\n\nlet confidence = 0.5;\n\nif (knowledgeMatch) {\n  confidence += 0.3;\n}\n\nif (response && response.length > 50) {\n  confidence += 0.2;\n}\n\nreturn {\n  ...item,\n  confidence: confidence\n};"
+      },
+      "id": "calculate-confidence",
+      "name": "Calculate Confidence Score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1050, 300]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "support-logs",
+          "mode": "list"
+        },
+        "table": {
+          "__rl": true,
+          "value": "interactions",
+          "mode": "list"
+        },
+        "fields": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "customer_email": "={{ $json.customer_email }}",
+            "query": "={{ $json.message }}",
+            "ai_response": "={{ $json.aiResponse }}",
+            "confidence": "={{ $json.confidence }}",
+            "escalated": "={{ $json.escalated }}",
+            "timestamp": "={{ $json.timestamp }}"
+          }
+        }
+      },
+      "id": "log-interaction",
+      "name": "Log Interaction",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [1450, 400],
+      "credentials": {
+        "airtableApi": {
+          "id": "airtable-credentials",
+          "name": "Airtable API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook - Chat Widget": {
+      "main": [
+        [
+          {
+            "node": "Normalize Customer Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail - Email Inbox": {
+      "main": [
+        [
+          {
+            "node": "Merge Inputs",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Normalize Customer Data": {
+      "main": [
+        [
+          {
+            "node": "Merge Inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Inputs": {
+      "main": [
+        [
+          {
+            "node": "Notion - Knowledge Base",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Airtable - FAQ Database",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notion - Knowledge Base": {
+      "main": [
+        [
+          {
+            "node": "Merge Knowledge Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Airtable - FAQ Database": {
+      "main": [
+        [
+          {
+            "node": "Merge Knowledge Sources",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Knowledge Sources": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Generate Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI - Generate Response": {
+      "main": [
+        [
+          {
+            "node": "Calculate Confidence Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Confidence Score": {
+      "main": [
+        [
+          {
+            "node": "Check Confidence Level",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Confidence Level": {
+      "main": [
+        [
+          {
+            "node": "Send Auto-Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Escalate to Human Support",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Auto-Reply": {
+      "main": [
+        [
+          {
+            "node": "Log Interaction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escalate to Human Support": {
+      "main": [
+        [
+          {
+            "node": "Log Interaction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {}
+}
